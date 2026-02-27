@@ -61,14 +61,19 @@ export class SiliconFlowService {
     })
 
     if (!response.ok) {
-      const errorText = await response.text()
-      try {
-        const error = JSON.parse(errorText)
-        throw new Error(error.error?.message || `API 请求失败: ${response.status}`)
-      } catch (e) {
-        throw new Error(`API 请求失败: ${response.status} - ${errorText}`)
-      }
+    const errorText = await response.text()
+    try {
+      const error = JSON.parse(errorText)
+      const errorMessage = error.error?.message || 
+                          error.message || 
+                          error.error || 
+                          `API 请求失败: ${response.status}`
+      const errorCode = error.error?.code || error.code || response.status
+      throw new Error(`${errorMessage} (错误码: ${errorCode})`)
+    } catch (e) {
+      throw new Error(`API 请求失败: ${response.status} - ${errorText}`)
     }
+  }
 
     const reader = response.body?.getReader()
     if (!reader) {

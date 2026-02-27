@@ -1,41 +1,13 @@
 <template>
   <div class="chat-wrapper">
     <!-- 左侧会话历史侧边栏 -->
-    <div class="history-sidebar fixed">
-      <div class="sidebar-header">
-        <h3>📋 会话历史</h3>
-      </div>
-      
-      <div class="sidebar-toolbar">
-        <button class="new-session-btn" @click="newSession">
-          ➕ 新建会话
-        </button>
-      </div>
-      
-      <div class="sidebar-content">
-        <div v-if="chatHistory.length === 0" class="no-history">
-          <span>暂无会话历史</span>
-        </div>
-        
-        <div 
-          v-for="session in chatHistory" 
-          :key="session.id" 
-          class="session-item"
-          :class="{ active: selectedSession?.id === session.id }"
-          @click="loadSession(session)"
-        >
-          <div class="session-info">
-            <div class="session-title">{{ session.title }}</div>
-            <div class="session-meta">
-              {{ session.messages.length }} 条消息 · {{ formatDate(session.updatedAt) }}
-            </div>
-          </div>
-          <button class="delete-session-btn" @click="deleteSession(session.id, $event)" title="删除会话">
-            🗑️
-          </button>
-        </div>
-      </div>
-    </div>
+    <SessionHistory 
+      :chatHistory="chatHistory"
+      :selectedSession="selectedSession"
+      @newSession="newSession"
+      @loadSession="loadSession"
+      @deleteSession="deleteSession"
+    />
 
     <!-- 右侧聊天容器 -->
     <div class="chat-container">
@@ -50,144 +22,58 @@
           {{ isOnline ? '在线' : '离线' }}
         </span>
       </div>
-      <button class="settings-btn" @click="showSettings = true" title="设置">
-        ⚙️
-      </button>
+      <div class="header-actions">
+        <button class="action-btn theme-toggle" @click="toggleTheme" title="切换主题">
+          {{ isDarkMode ? '🌞' : '🌙' }}
+        </button>
+        <button class="action-btn settings-btn" @click="showSettings = true" title="设置">
+          ⚙️
+        </button>
+      </div>
     </div>
 
     <!-- 消息列表区域 -->
-    <div class="messages-container" ref="messagesContainer">
-      <div v-if="messages.length === 0" class="empty-state">
-        <div class="empty-icon">💬</div>
-        <p>您好！我是 AI 智能客服，有什么可以帮助您的吗？</p>
-        <p class="sub-hint">由 SiliconFlow AI 提供支持</p>
-        <p class="sub-hint" v-if="!apiKey">⚠️ 请先在设置中配置 API Key</p>
-      </div>
-      
-      <div
-        v-for="message in messages"
-        :key="message.id"
-        class="message"
-        :class="[message.sender, { streaming: message.isStreaming }]"
-      >
-        <div class="message-avatar">
-          {{ message.sender === SenderType.USER ? '👤' : '🤖' }}
-        </div>
-        <div class="message-content">
-          <div class="message-text" v-html="formatMessage(message.content)"></div>
-          <div class="message-time">{{ formatTime(message.timestamp) }}</div>
-        </div>
-      </div>
-      
-      <!-- 加载动画 -->
-      <div v-if="isLoading && !isStreaming" class="message ai">
-        <div class="message-avatar">🤖</div>
-        <div class="message-content">
-          <div class="typing-indicator">
-            <span></span>
-            <span></span>
-            <span></span>
-          </div>
-        </div>
-      </div>
-    </div>
+    <MessageList 
+      ref="messageListRef"
+      :messages="messages"
+      :isLoading="isLoading"
+      :isStreaming="isStreaming"
+      :apiKey="apiKey"
+      @editMessage="handleEditMessage"
+      @deleteMessage="handleDeleteMessage"
+    />
 
     <!-- 输入区域 -->
-    <div class="input-container">
-      <textarea
-        v-model="inputMessage"
-        @input="adjustTextareaHeight"
-        @keydown.enter.exact.prevent="sendMessage"
-        placeholder="输入消息... (Enter 发送, Shift+Enter 换行)"
-        rows="1"
-        ref="inputRef"
-        :disabled="isLoading"
-      ></textarea>
-      <button
-        class="send-btn"
-        :class="{ 'stop-btn': isStreaming }"
-        @click="isStreaming ? stopGenerate() : sendMessage()"
-        :disabled="!inputMessage.trim() && !isStreaming"
-      >
-        <span v-if="!isLoading">📤</span>
-        <span v-else-if="isStreaming" title="停止生成">⏹️</span>
-        <span v-else class="loading-spinner"></span>
-      </button>
-    </div>
+    <InputArea 
+      v-model="inputMessage"
+      :isLoading="isLoading"
+      :isStreaming="isStreaming"
+      @send="sendMessage"
+      @stop="stopGenerate"
+    />
 
     <!-- 设置弹窗 -->
-    <div v-if="showSettings" class="settings-modal" @click.self="showSettings = false">
-      <div class="settings-content">
-        <div class="settings-header">
-          <h3>⚙️ 设置</h3>
-          <button class="close-btn" @click="showSettings = false">✕</button>
-        </div>
-        
-        <div class="settings-body">
-          <div class="info-banner" v-if="!apiKey">
-            <span class="info-icon">⚠️</span>
-            <span>请配置 SiliconFlow API Key 才能使用聊天功能</span>
-          </div>
-          
-          <div class="info-banner success" v-else>
-            <span class="info-icon">✅</span>
-            <span>API Key 已配置</span>
-          </div>
-          
-          <div class="setting-item">
-            <label>API Key (SiliconFlow)</label>
-            <input
-              type="password"
-              v-model="apiKeyInput"
-              placeholder="sk-xxxxx... (从 siliconflow.cn 获取)"
-            />
-            <p class="hint">免费注册获取 API Key: <a href="https://cloud.siliconflow.cn" target="_blank">siliconflow.cn</a></p>
-          </div>
-          
-          <div class="setting-item">
-            <label>模型选择</label>
-            <select v-model="selectedModel">
-              <option v-for="model in availableModels" :key="model.id" :value="model.id">
-                {{ model.name }}
-              </option>
-            </select>
-            <p class="hint">选择不同的 AI 模型</p>
-          </div>
-          
-          <div class="setting-item">
-            <label>系统提示词</label>
-            <textarea
-              v-model="systemPrompt"
-              placeholder="设置 AI 的角色和行为..."
-              rows="3"
-            ></textarea>
-            <p class="hint">定义 AI 助手的角色和回复风格</p>
-          </div>
-          
-          <div class="setting-item">
-            <label>打字速度</label>
-            <select v-model="typingSpeed">
-              <option value="slow">慢速 - 更流畅的阅读体验</option>
-              <option value="medium">中速 - 平衡模式</option>
-              <option value="fast">快速 - 减少等待时间</option>
-            </select>
-            <p class="hint">AI 回复的打字机显示速度</p>
-          </div>
-        </div>
-        
-        <div class="settings-footer">
-          <button class="save-btn" @click="saveSettings">保存设置</button>
-        </div>
-      </div>
-    </div>
+    <SettingsModal 
+      :show="showSettings"
+      :apiKey="apiKey"
+      :selectedModel="selectedModel"
+      :systemPrompt="systemPrompt"
+      :typingSpeed="typingSpeed"
+      @close="showSettings = false"
+      @save="saveSettings"
+    />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, nextTick, onMounted, computed } from 'vue'
+import { ref, nextTick, onMounted } from 'vue'
 import { MessageType, SenderType, type Message, type ChatSession } from '../types/chat'
 import { SiliconFlowService, FREE_MODELS, type SiliconFlowMessage } from '../services/siliconflow'
+import SessionHistory from './SessionHistory.vue'
+import MessageList from './MessageList.vue'
+import InputArea from './InputArea.vue'
+import SettingsModal from './SettingsModal.vue'
 
 // 响应式数据
 const messages = ref<Message[]>([])
@@ -195,8 +81,13 @@ const inputMessage = ref('')
 const isLoading = ref(false)
 const isStreaming = ref(false)
 const isOnline = ref(true)
-const messagesContainer = ref<HTMLElement | null>(null)
-const inputRef = ref<HTMLTextAreaElement | null>(null)
+const messageListRef = ref<InstanceType<typeof MessageList> | null>(null)
+
+// 主题相关
+const isDarkMode = ref(false)
+
+// 编辑消息相关
+const editingMessageId = ref<string | null>(null)
 
 // 设置相关
 const showSettings = ref(false)
@@ -205,10 +96,8 @@ const showSettings = ref(false)
 const chatHistory = ref<ChatSession[]>([])
 const selectedSession = ref<ChatSession | null>(null)
 const apiKey = ref('')
-const apiKeyInput = ref('')
 const selectedModel = ref(FREE_MODELS[0].id)
 const systemPrompt = ref('你是一个友好的 AI 客服助手，请用中文回答用户的问题，回答要简洁明了。')
-const availableModels = FREE_MODELS
 
 // 打字机效果相关
 const typingSpeed = ref<'slow' | 'medium' | 'fast'>('medium')
@@ -237,14 +126,18 @@ const initService = () => {
 }
 
 // 保存设置
-const saveSettings = () => {
-  if (apiKeyInput.value.trim()) {
-    localStorage.setItem('siliconflow_apikey', apiKeyInput.value.trim())
-    apiKey.value = apiKeyInput.value.trim()
+const saveSettings = (settings: { apiKey: string, model: string, systemPrompt: string, typingSpeed: 'slow' | 'medium' | 'fast' }) => {
+  if (settings.apiKey.trim()) {
+    localStorage.setItem('siliconflow_apikey', settings.apiKey.trim())
+    apiKey.value = settings.apiKey.trim()
   }
-  localStorage.setItem('siliconflow_model', selectedModel.value)
-  localStorage.setItem('system_prompt', systemPrompt.value)
-  localStorage.setItem('typing_speed', typingSpeed.value)
+  localStorage.setItem('siliconflow_model', settings.model)
+  localStorage.setItem('system_prompt', settings.systemPrompt)
+  localStorage.setItem('typing_speed', settings.typingSpeed)
+  
+  selectedModel.value = settings.model
+  systemPrompt.value = settings.systemPrompt
+  typingSpeed.value = settings.typingSpeed
   
   initService()
   showSettings.value = false
@@ -255,51 +148,10 @@ const generateId = (): string => {
   return Date.now().toString(36) + Math.random().toString(36).substr(2)
 }
 
-// 格式化时间
-const formatTime = (date: Date): string => {
-  return date.toLocaleTimeString('zh-CN', {
-    hour: '2-digit',
-    minute: '2-digit'
-  })
-}
-
-// 格式化日期（用于会话历史）
-const formatDate = (date: Date): string => {
-  const now = new Date()
-  const diff = now.getTime() - date.getTime()
-  const dayMs = 24 * 60 * 60 * 1000
-  
-  if (diff < dayMs) {
-    // 今天
-    return date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
-  } else if (diff < 2 * dayMs) {
-    // 昨天
-    return '昨天'
-  } else if (diff < 7 * dayMs) {
-    // 本周
-    const days = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六']
-    return days[date.getDay()]
-  } else {
-    // 更早
-    return date.toLocaleDateString('zh-CN', { month: 'short', day: 'numeric' })
-  }
-}
-
-// 格式化消息内容（支持简单的 Markdown）
-const formatMessage = (content: string): string => {
-  return content
-    .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
-    .replace(/\*(.*?)\*/g, '<em>$1</em>')
-    .replace(/`(.*?)`/g, '<code>$1</code>')
-    .replace(/\n/g, '<br>')
-}
-
 // 滚动到底部
 const scrollToBottom = async () => {
   await nextTick()
-  if (messagesContainer.value) {
-    messagesContainer.value.scrollTop = messagesContainer.value.scrollHeight
-  }
+  messageListRef.value?.scrollToBottom()
 }
 
 // 构建消息历史
@@ -337,7 +189,21 @@ const sendMessage = async () => {
     return
   }
 
-  // 添加用户消息
+  if (editingMessageId.value) {
+    // 编辑现有消息
+    const messageIndex = messages.value.findIndex(m => m.id === editingMessageId.value)
+    if (messageIndex !== -1) {
+      messages.value[messageIndex].content = content
+      messages.value[messageIndex].timestamp = new Date()
+      editingMessageId.value = null
+      inputMessage.value = ''
+      saveChatToHistory()
+      await scrollToBottom()
+      return
+    }
+  }
+
+  // 添加新用户消息
   const userMessage: Message = {
     id: generateId(),
     content,
@@ -347,11 +213,6 @@ const sendMessage = async () => {
   }
   messages.value.push(userMessage)
   inputMessage.value = ''
-  
-  // 自动调整输入框高度
-  if (inputRef.value) {
-    inputRef.value.style.height = 'auto'
-  }
   
   await scrollToBottom()
 
@@ -381,30 +242,42 @@ const sendMessage = async () => {
       // 立即滚动到底部显示 AI 消息
       await scrollToBottom()
       
-      // 使用打字机效果 - 逐字符显示
+      // 使用打字机效果 - 批量处理字符
       try {
+        let accumulatedContent = ''
+        let lastUpdateTime = 0
+        const updateInterval = 50 // 每50ms更新一次
+        
         for await (const chunk of siliconFlowService.value.streamChat(history, abortController.signal)) {
-          // 打字机效果：逐字符添加到显示内容
-          for (let i = 0; i < chunk.length; i++) {
-            // 通过数组索引更新，确保响应式
+          accumulatedContent += chunk
+          
+          // 批量更新，减少DOM操作
+          const currentTime = Date.now()
+          if (currentTime - lastUpdateTime > updateInterval || accumulatedContent.length > 20) {
             const msgIndex = messages.value.findIndex(m => m.id === aiMessageId)
             if (msgIndex !== -1) {
-              messages.value[msgIndex].content += chunk[i]
+              // 使用Vue的响应式更新
+              messages.value[msgIndex].content = accumulatedContent
             }
             
             // 滚动到底部
             await scrollToBottom()
+            lastUpdateTime = currentTime
             
-            // 打字延迟效果
-            const char = chunk[i]
+            // 打字延迟效果 - 基于 chunk 长度
             const speed = typingSpeedConfig[typingSpeed.value]
-            const isPunctuation = /[，。！？；：、]/.test(char)
-            const isEnglishPunctuation = /[,.!?;:]/.test(char)
-            const isNewLine = char === '\n'
-            const delay = isNewLine ? speed.char * 3 : (isPunctuation || isEnglishPunctuation ? speed.punct : speed.char)
-            
+            const delay = Math.min(chunk.length * speed.char, 200)
             await new Promise(resolve => setTimeout(resolve, delay))
           }
+        }
+        
+        // 确保最后剩余的内容也被更新
+        if (accumulatedContent) {
+          const msgIndex = messages.value.findIndex(m => m.id === aiMessageId)
+          if (msgIndex !== -1) {
+            messages.value[msgIndex].content = accumulatedContent
+          }
+          await scrollToBottom()
         }
       } catch (error: unknown) {
         // 如果是主动中止，不显示错误
@@ -431,9 +304,23 @@ const sendMessage = async () => {
     messages.value = messages.value.filter(m => m.id !== aiMessageId)
     
     // 添加错误消息
+    let errorContent = '抱歉，发生了未知错误，请稍后重试。'
+    
+    if (error instanceof Error) {
+      if (error.message.includes('401') || error.message.includes('Unauthorized')) {
+        errorContent = 'API Key 无效或已过期，请在设置中检查并更新 API Key。'
+      } else if (error.message.includes('429') || error.message.includes('Rate limit')) {
+        errorContent = '请求过于频繁，请稍后再试。'
+      } else if (error.message.includes('network') || error.message.includes('Network')) {
+        errorContent = '网络连接失败，请检查网络连接后重试。'
+      } else {
+        errorContent = `抱歉，发生了错误：${error.message}`
+      }
+    }
+    
     const errorMessage: Message = {
       id: generateId(),
-      content: `抱歉，发生了错误：${error instanceof Error ? error.message : '未知错误'}`,
+      content: errorContent,
       type: MessageType.TEXT,
       sender: SenderType.SYSTEM,
       timestamp: new Date()
@@ -463,6 +350,70 @@ const stopGenerate = () => {
   isLoading.value = false
 }
 
+// 主题管理
+// 切换主题
+const toggleTheme = () => {
+  isDarkMode.value = !isDarkMode.value
+  saveThemeSetting()
+  applyTheme()
+}
+
+// 保存主题设置到localStorage
+const saveThemeSetting = () => {
+  localStorage.setItem('theme', isDarkMode.value ? 'dark' : 'light')
+}
+
+// 应用主题
+const applyTheme = () => {
+  document.documentElement.setAttribute('data-theme', isDarkMode.value ? 'dark' : 'light')
+}
+
+// 加载主题设置
+const loadThemeSetting = () => {
+  const savedTheme = localStorage.getItem('theme')
+  isDarkMode.value = savedTheme === 'dark'
+  applyTheme()
+}
+
+// 处理消息编辑
+const handleEditMessage = (message: Message) => {
+  if (message.sender === SenderType.USER) {
+    inputMessage.value = message.content
+    editingMessageId.value = message.id
+    // 滚动到输入区域
+    window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' })
+  }
+}
+
+// 处理消息删除
+const handleDeleteMessage = (messageId: string) => {
+  if (confirm('确定要删除这条消息吗？')) {
+    messages.value = messages.value.filter(m => m.id !== messageId)
+    
+    // 如果有选中的会话，更新该会话的消息和时间戳
+    if (selectedSession.value) {
+      selectedSession.value.messages = [...messages.value]
+      selectedSession.value.updatedAt = new Date()
+      
+      // 更新localStorage中的会话历史
+      try {
+        const serializedHistory = JSON.stringify(chatHistory.value, (key, value) => {
+          if (value instanceof Date) {
+            return { $date: value.toISOString() }
+          }
+          return value
+        })
+        localStorage.setItem('chat_history', serializedHistory)
+      } catch (error) {
+        console.error('保存会话历史失败:', error)
+      }
+    } else if (messages.value.length > 0) {
+      // 如果没有选中的会话但有消息，创建新会话
+      saveChatToHistory()
+    }
+  }
+}
+
 // 从 localStorage 加载设置
 const loadSettings = () => {
   const savedApiKey = localStorage.getItem('siliconflow_apikey')
@@ -472,7 +423,6 @@ const loadSettings = () => {
   
   if (savedApiKey) {
     apiKey.value = savedApiKey
-    apiKeyInput.value = savedApiKey
   }
   
   if (savedModel) {
@@ -496,12 +446,20 @@ const loadChatHistory = () => {
   const saved = localStorage.getItem('chat_history')
   if (saved) {
     try {
-      const history = JSON.parse(saved)
-      chatHistory.value = history.map((item: ChatSession) => ({
+      // 解析时处理日期对象
+      const history = JSON.parse(saved, (key, value) => {
+        if (value && typeof value === 'object' && '$date' in value) {
+          return new Date(value.$date)
+        }
+        return value
+      })
+      
+      // 确保日期对象正确转换
+      chatHistory.value = history.map((item: any) => ({
         ...item,
         createdAt: new Date(item.createdAt),
         updatedAt: new Date(item.updatedAt),
-        messages: item.messages.map((msg: Message) => ({
+        messages: item.messages.map((msg: any) => ({
           ...msg,
           timestamp: new Date(msg.timestamp)
         }))
@@ -513,32 +471,68 @@ const loadChatHistory = () => {
   }
 }
 
+// 防抖函数
+const debounce = <T extends (...args: any[]) => any>(func: T, wait: number): ((...args: Parameters<T>) => void) => {
+  let timeout: ReturnType<typeof setTimeout> | null = null
+  return (...args: Parameters<T>) => {
+    if (timeout) clearTimeout(timeout)
+    timeout = setTimeout(() => func(...args), wait)
+  }
+}
+
 // 保存会话到 localStorage
-const saveChatToHistory = () => {
+const saveChatToHistory = debounce(() => {
   if (messages.value.length === 0) return
   
-  // 获取第一个用户消息的前10个字符作为标题
-  const firstUserMessage = messages.value.find(m => m.sender === SenderType.USER)
-  const title = firstUserMessage ? firstUserMessage.content.substring(0, 10) : '新会话'
-  
-  const session: ChatSession = {
-    id: generateId(),
-    title,
-    messages: [...messages.value],
-    createdAt: new Date(),
-    updatedAt: new Date()
+  // 检查是否已经有选中的会话
+  if (selectedSession.value) {
+    // 更新现有会话
+    selectedSession.value.messages = [...messages.value]
+    selectedSession.value.updatedAt = new Date()
+    
+    // 如果会话标题为空，设置标题
+    if (!selectedSession.value.title || selectedSession.value.title === '新会话') {
+      const firstUserMessage = messages.value.find(m => m.sender === SenderType.USER)
+      if (firstUserMessage) {
+        selectedSession.value.title = firstUserMessage.content.substring(0, 10)
+      }
+    }
+  } else {
+    // 创建新会话
+    const firstUserMessage = messages.value.find(m => m.sender === SenderType.USER)
+    const title = firstUserMessage ? firstUserMessage.content.substring(0, 10) : '新会话'
+    
+    const session: ChatSession = {
+      id: generateId(),
+      title,
+      messages: [...messages.value],
+      createdAt: new Date(),
+      updatedAt: new Date()
+    }
+    
+    // 添加到历史记录开头
+    chatHistory.value.unshift(session)
+    selectedSession.value = session
   }
-  
-  // 添加到历史记录开头
-  chatHistory.value.unshift(session)
   
   // 限制保存的会话数量（最多50个）
   if (chatHistory.value.length > 50) {
     chatHistory.value = chatHistory.value.slice(0, 50)
   }
   
-  localStorage.setItem('chat_history', JSON.stringify(chatHistory.value))
-}
+  try {
+    // 序列化时处理日期对象
+    const serializedHistory = JSON.stringify(chatHistory.value, (key, value) => {
+      if (value instanceof Date) {
+        return { $date: value.toISOString() }
+      }
+      return value
+    })
+    localStorage.setItem('chat_history', serializedHistory)
+  } catch (error) {
+    console.error('保存会话历史失败:', error)
+  }
+}, 500)
 
 // 加载选中的会话
 const loadSession = (session: ChatSession) => {
@@ -568,40 +562,15 @@ const newSession = () => {
   messages.value = []
 }
 
-// 自动调整输入框高度
-const adjustTextareaHeight = () => {
-  if (inputRef.value) {
-    inputRef.value.style.height = 'auto'
-    inputRef.value.style.height = Math.min(inputRef.value.scrollHeight, 120) + 'px'
-  }
-}
-
 onMounted(() => {
   loadSettings()
-  inputRef.value?.focus()
+  loadThemeSetting()
 })
 </script>
 
 <style lang="scss" scoped>
-// 变量定义
-$primary-gradient: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-$primary-color: #667eea;
-$text-primary: #1f2937;
-$text-secondary: #6b7280;
-$border-color: #e5e7eb;
-$bg-light: #f5f5f5;
-$bg-white: #ffffff;
-
-// 混合器
-@mixin flex-center {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-@mixin transition-base {
-  transition: all 0.2s ease;
-}
+// 导入公共样式中的混合器
+@import '../styles/global.scss';
 
 // 全屏布局
 .chat-wrapper {
@@ -618,9 +587,10 @@ $bg-white: #ffffff;
   flex-direction: column;
   flex: 1;
   height: 100vh;
-  background: $primary-gradient;
+  background: var(--bg-primary);
   overflow: hidden;
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+  transition: background 0.3s ease;
 }
 
 // 头部样式
@@ -660,7 +630,7 @@ $bg-white: #ffffff;
       color: rgba(255, 255, 255, 0.7);
 
       &.online {
-        color: #4ade80;
+        color: var(--success-color);
         &::before {
           content: '●';
           margin-right: 4px;
@@ -669,19 +639,36 @@ $bg-white: #ffffff;
     }
   }
 
-  .settings-btn {
+  .header-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .action-btn {
     background: rgba(255, 255, 255, 0.1);
     border: none;
-    padding: 8px 12px;
-    border-radius: 8px;
+    width: 50px;
+    height: 50px;
+    border-radius: 50%;
     cursor: pointer;
-    font-size: 16px;
+    font-size: 24px;
+    @include flex-center;
     @include transition-base;
-    margin-left: 8px;
+    backdrop-filter: blur(10px);
 
     &:hover {
       background: rgba(255, 255, 255, 0.2);
+      transform: scale(1.1);
     }
+  }
+
+  .theme-toggle {
+    margin-left: 0;
+  }
+
+  .settings-btn {
+    margin-left: 0;
   }
 }
 
@@ -753,21 +740,22 @@ $bg-white: #ffffff;
   }
 
   .message-content {
-    background: rgba(255, 255, 255, 0.95);
+    background: var(--bg-white);
     padding: 12px 16px;
     border-radius: 16px;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+    color: var(--text-primary);
   }
 
   &.user .message-content {
-    background: #4f46e5;
+    background: var(--primary-color);
     color: white;
     border-bottom-right-radius: 4px;
   }
 
   &.system .message-content {
     background: rgba(255, 200, 200, 0.95);
-    color: #991b1b;
+    color: var(--error-color);
     font-size: 13px;
   }
 
@@ -791,7 +779,7 @@ $bg-white: #ffffff;
 
   .message-time {
     font-size: 10px;
-    color: rgba(0, 0, 0, 0.4);
+    color: var(--text-secondary);
     margin-top: 6px;
     text-align: right;
   }
@@ -805,7 +793,7 @@ $bg-white: #ffffff;
 .message.ai.streaming .message-text::after {
   content: '▋';
   animation: blink 1s infinite;
-  color: $primary-color;
+  color: var(--primary-color);
 
   &:not(:empty) {
     margin-left: 2px;
@@ -900,7 +888,7 @@ $bg-white: #ffffff;
   height: 48px;
   border: none;
   border-radius: 50%;
-  background: $primary-gradient;
+  background: var(--bg-primary);
   color: white;
   font-size: 18px;
   cursor: pointer;
@@ -917,7 +905,7 @@ $bg-white: #ffffff;
   }
 
   &.stop-btn {
-    background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%) !important;
+    background: var(--error-color) !important;
   }
 }
 
@@ -950,7 +938,7 @@ $bg-white: #ffffff;
   backdrop-filter: blur(4px);
 
   .settings-content {
-    background: $bg-white;
+    background: var(--bg-white);
     border-radius: 16px;
     width: 90%;
     max-width: 400px;
@@ -966,12 +954,12 @@ $bg-white: #ffffff;
     align-items: center;
     justify-content: space-between;
     padding: 16px 20px;
-    border-bottom: $border-color;
+    border-bottom: var(--border-color);
 
     h3 {
       margin: 0;
       font-size: 18px;
-      color: $text-primary;
+      color: var(--text-primary);
     }
   }
 
@@ -980,11 +968,11 @@ $bg-white: #ffffff;
     border: none;
     font-size: 20px;
     cursor: pointer;
-    color: $text-secondary;
+    color: var(--text-secondary);
     padding: 4px 8px;
 
     &:hover {
-      color: $text-primary;
+      color: var(--text-primary);
     }
   }
 
@@ -1028,7 +1016,7 @@ $bg-white: #ffffff;
       display: block;
       font-size: 14px;
       font-weight: 600;
-      color: #374151;
+      color: var(--text-primary);
       margin-bottom: 8px;
     }
 
@@ -1037,14 +1025,16 @@ $bg-white: #ffffff;
     textarea {
       width: 100%;
       padding: 10px 12px;
-      border: 1px solid #d1d5db;
+      border: 1px solid var(--border-color);
       border-radius: 8px;
       font-size: 14px;
       outline: none;
       @include transition-base;
+      background: var(--bg-white);
+      color: var(--text-primary);
 
       &:focus {
-        border-color: $primary-color;
+        border-color: var(--primary-color);
       }
     }
 
@@ -1056,10 +1046,10 @@ $bg-white: #ffffff;
     .hint {
       margin: 8px 0 0;
       font-size: 12px;
-      color: $text-secondary;
+      color: var(--text-secondary);
 
       a {
-        color: $primary-color;
+        color: var(--primary-color);
         text-decoration: none;
 
         &:hover {
@@ -1071,12 +1061,12 @@ $bg-white: #ffffff;
 
   .settings-footer {
     padding: 16px 20px;
-    border-top: $border-color;
+    border-top: var(--border-color);
 
     .save-btn {
       width: 100%;
       padding: 12px;
-      background: $primary-gradient;
+      background: var(--bg-primary);
       color: white;
       border: none;
       border-radius: 8px;
@@ -1096,8 +1086,8 @@ $bg-white: #ffffff;
 .history-sidebar.fixed {
   width: 300px;
   height: 100vh;
-  background: #f8f9fa;
-  border-right: 1px solid $border-color;
+  background: var(--bg-secondary);
+  border-right: 1px solid var(--border-color);
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
@@ -1107,28 +1097,28 @@ $bg-white: #ffffff;
     align-items: center;
     justify-content: space-between;
     padding: 20px;
-    border-bottom: $border-color;
-    background: $bg-white;
+    border-bottom: var(--border-color);
+    background: var(--bg-white);
     flex-shrink: 0;
 
     h3 {
       margin: 0;
       font-size: 16px;
       font-weight: 600;
-      color: $text-primary;
+      color: var(--text-primary);
     }
   }
 
   .sidebar-toolbar {
     padding: 12px 16px;
-    background: $bg-white;
-    border-bottom: $border-color;
+    background: var(--bg-white);
+    border-bottom: var(--border-color);
     flex-shrink: 0;
 
     .new-session-btn {
       width: 100%;
       padding: 10px;
-      background: $primary-color;
+      background: var(--primary-color);
       color: white;
       border: none;
       border-radius: 6px;
@@ -1138,7 +1128,7 @@ $bg-white: #ffffff;
       @include transition-base;
 
       &:hover {
-        background: $primary-color;
+        background: var(--primary-color);
       }
     }
   }
@@ -1154,7 +1144,7 @@ $bg-white: #ffffff;
         background: transparent;
       }
       &-thumb {
-        background: rgba(0, 0, 0, 0.1);
+        background: var(--border-color);
         border-radius: 2px;
       }
     }
@@ -1162,7 +1152,7 @@ $bg-white: #ffffff;
 
   .no-history {
     text-align: center;
-    color: $text-secondary;
+    color: var(--text-secondary);
     padding: 32px 16px;
     font-size: 14px;
   }
@@ -1175,15 +1165,15 @@ $bg-white: #ffffff;
     cursor: pointer;
     @include transition-base;
     margin-bottom: 6px;
-    background: $bg-white;
+    background: var(--bg-white);
 
     &:hover {
-      background: $bg-light;
+      background: var(--bg-secondary);
     }
 
     &.active {
       background: #e0e7ff;
-      border: 1px solid $primary-color;
+      border: 1px solid var(--primary-color);
     }
 
     .session-info {
@@ -1193,7 +1183,7 @@ $bg-white: #ffffff;
       .session-title {
         font-size: 14px;
         font-weight: 500;
-        color: $text-primary;
+        color: var(--text-primary);
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -1201,7 +1191,7 @@ $bg-white: #ffffff;
 
       .session-meta {
         font-size: 12px;
-        color: $text-secondary;
+        color: var(--text-secondary);
         margin-top: 4px;
       }
     }
@@ -1214,9 +1204,11 @@ $bg-white: #ffffff;
       font-size: 14px;
       opacity: 0.5;
       @include transition-base;
+      color: var(--text-secondary);
 
       &:hover {
         opacity: 1;
+        color: var(--error-color);
       }
     }
   }
