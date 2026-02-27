@@ -387,28 +387,40 @@ const handleEditMessage = (message: Message) => {
 
 // 处理消息删除
 const handleDeleteMessage = (messageId: string) => {
-  messages.value = messages.value.filter(m => m.id !== messageId)
-  
-  // 如果有选中的会话，更新该会话的消息和时间戳
-  if (selectedSession.value) {
-    selectedSession.value.messages = [...messages.value]
-    selectedSession.value.updatedAt = new Date()
+  // 找到要删除的消息的索引
+  const messageIndex = messages.value.findIndex(m => m.id === messageId)
+  if (messageIndex !== -1) {
+    // 只保留该索引之前的消息（删除该消息及其后面的所有消息）
+    messages.value = messages.value.slice(0, messageIndex)
     
-    // 更新localStorage中的会话历史
-    try {
-      const serializedHistory = JSON.stringify(chatHistory.value, (key, value) => {
-        if (value instanceof Date) {
-          return { $date: value.toISOString() }
-        }
-        return value
-      })
-      localStorage.setItem('chat_history', serializedHistory)
-    } catch (error) {
-      console.error('保存会话历史失败:', error)
+    // 如果有选中的会话，更新该会话的消息和时间戳
+    if (selectedSession.value) {
+      selectedSession.value.messages = [...messages.value]
+      selectedSession.value.updatedAt = new Date()
+      
+      // 更新chatHistory中对应会话的数据
+      const sessionIndex = chatHistory.value.findIndex(s => s.id === selectedSession.value?.id)
+      if (sessionIndex !== -1) {
+        chatHistory.value[sessionIndex].messages = [...messages.value]
+        chatHistory.value[sessionIndex].updatedAt = new Date()
+      }
+      
+      // 更新localStorage中的会话历史
+      try {
+        const serializedHistory = JSON.stringify(chatHistory.value, (key, value) => {
+          if (value instanceof Date) {
+            return { $date: value.toISOString() }
+          }
+          return value
+        })
+        localStorage.setItem('chat_history', serializedHistory)
+      } catch (error) {
+        console.error('保存会话历史失败:', error)
+      }
+    } else if (messages.value.length > 0) {
+      // 如果没有选中的会话但有消息，创建新会话
+      saveChatToHistory()
     }
-  } else if (messages.value.length > 0) {
-    // 如果没有选中的会话但有消息，创建新会话
-    saveChatToHistory()
   }
 }
 
