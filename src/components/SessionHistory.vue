@@ -28,16 +28,27 @@
             {{ session.messages.length }} 条消息 · {{ formatDate(session.updatedAt) }}
           </div>
         </div>
-        <button class="delete-session-btn" @click="$emit('deleteSession', session.id, $event)" title="删除会话">
+        <button class="delete-session-btn" @click="showDeleteConfirm(session.id, $event)" title="删除会话">
           🗑️
         </button>
       </div>
     </div>
+    
+    <!-- 删除确认弹窗 -->
+    <ConfirmModal 
+      :show="showConfirmModal" 
+      title="确认删除"
+      message="确定要删除这个会话吗？此操作不可撤销。"
+      @close="showConfirmModal = false"
+      @confirm="confirmDeleteSession"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
+import { ref } from 'vue'
 import type { ChatSession } from '../types/chat'
+import ConfirmModal from './ConfirmModal.vue'
 
 const props = defineProps<{
   chatHistory: ChatSession[]
@@ -49,6 +60,29 @@ const emit = defineEmits<{
   (e: 'loadSession', session: ChatSession): void
   (e: 'deleteSession', sessionId: string, event: Event): void
 }>()
+
+// 确认弹窗相关
+const showConfirmModal = ref(false)
+const sessionToDelete = ref<string>('')
+const deleteEvent = ref<Event | null>(null)
+
+// 显示删除确认弹窗
+const showDeleteConfirm = (sessionId: string, event: Event) => {
+  event.stopPropagation()
+  sessionToDelete.value = sessionId
+  deleteEvent.value = event
+  showConfirmModal.value = true
+}
+
+// 确认删除会话
+const confirmDeleteSession = () => {
+  if (sessionToDelete.value && deleteEvent.value) {
+    emit('deleteSession', sessionToDelete.value, deleteEvent.value)
+    showConfirmModal.value = false
+    sessionToDelete.value = ''
+    deleteEvent.value = null
+  }
+}
 
 // 格式化日期（用于会话历史）
 const formatDate = (date: Date): string => {

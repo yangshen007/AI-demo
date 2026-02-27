@@ -387,30 +387,28 @@ const handleEditMessage = (message: Message) => {
 
 // 处理消息删除
 const handleDeleteMessage = (messageId: string) => {
-  if (confirm('确定要删除这条消息吗？')) {
-    messages.value = messages.value.filter(m => m.id !== messageId)
+  messages.value = messages.value.filter(m => m.id !== messageId)
+  
+  // 如果有选中的会话，更新该会话的消息和时间戳
+  if (selectedSession.value) {
+    selectedSession.value.messages = [...messages.value]
+    selectedSession.value.updatedAt = new Date()
     
-    // 如果有选中的会话，更新该会话的消息和时间戳
-    if (selectedSession.value) {
-      selectedSession.value.messages = [...messages.value]
-      selectedSession.value.updatedAt = new Date()
-      
-      // 更新localStorage中的会话历史
-      try {
-        const serializedHistory = JSON.stringify(chatHistory.value, (key, value) => {
-          if (value instanceof Date) {
-            return { $date: value.toISOString() }
-          }
-          return value
-        })
-        localStorage.setItem('chat_history', serializedHistory)
-      } catch (error) {
-        console.error('保存会话历史失败:', error)
-      }
-    } else if (messages.value.length > 0) {
-      // 如果没有选中的会话但有消息，创建新会话
-      saveChatToHistory()
+    // 更新localStorage中的会话历史
+    try {
+      const serializedHistory = JSON.stringify(chatHistory.value, (key, value) => {
+        if (value instanceof Date) {
+          return { $date: value.toISOString() }
+        }
+        return value
+      })
+      localStorage.setItem('chat_history', serializedHistory)
+    } catch (error) {
+      console.error('保存会话历史失败:', error)
     }
+  } else if (messages.value.length > 0) {
+    // 如果没有选中的会话但有消息，创建新会话
+    saveChatToHistory()
   }
 }
 

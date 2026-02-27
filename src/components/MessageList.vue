@@ -38,7 +38,7 @@
             </button>
             <button 
               class="action-btn delete-btn" 
-              @click="$emit('deleteMessage', message.id)"
+              @click="showDeleteConfirm(message.id)"
               title="删除消息"
             >
               🗑️
@@ -60,12 +60,22 @@
         </div>
       </div>
     </div>
+    
+    <!-- 删除确认弹窗 -->
+    <ConfirmModal 
+      :show="showConfirmModal" 
+      title="确认删除"
+      message="确定要删除这条消息吗？此操作不可撤销。"
+      @close="showConfirmModal = false"
+      @confirm="confirmDeleteMessage"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, nextTick } from 'vue'
 import { MessageType, SenderType, type Message } from '../types/chat'
+import ConfirmModal from './ConfirmModal.vue'
 
 const props = defineProps<{
   messages: Message[]
@@ -81,6 +91,25 @@ const emit = defineEmits<{
 
 const messagesContainer = ref<HTMLElement | null>(null)
 const copySuccess = ref<string | null>(null)
+
+// 确认弹窗相关
+const showConfirmModal = ref(false)
+const messageToDelete = ref<string>('')
+
+// 显示删除确认弹窗
+const showDeleteConfirm = (messageId: string) => {
+  messageToDelete.value = messageId
+  showConfirmModal.value = true
+}
+
+// 确认删除消息
+const confirmDeleteMessage = () => {
+  if (messageToDelete.value) {
+    emit('deleteMessage', messageToDelete.value)
+    showConfirmModal.value = false
+    messageToDelete.value = ''
+  }
+}
 
 // 格式化时间
 const formatTime = (date: Date): string => {
@@ -249,11 +278,14 @@ defineExpose({
     justify-content: space-between;
     align-items: center;
     margin-top: 6px;
+    position: relative;
   }
 
   .message-time {
     font-size: 10px;
     color: var(--text-secondary);
+    flex-shrink: 0;
+    z-index: 1;
   }
 
   &.user .message-time {
@@ -262,7 +294,8 @@ defineExpose({
 
   .message-actions {
     display: flex;
-    gap: 4px;
+    gap: 2px;
+    flex-shrink: 0;
   }
 
   .action-btn {
@@ -273,6 +306,8 @@ defineExpose({
     opacity: 0.5;
     transition: opacity 0.2s ease;
     padding: 2px 4px;
+    position: relative;
+    z-index: 0;
 
     &:hover {
       opacity: 1;
